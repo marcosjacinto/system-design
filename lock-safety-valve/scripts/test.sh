@@ -21,5 +21,5 @@ run_demo() {
   echo
 }
 
-run_demo "http://localhost:8000" "Python (FastAPI)"
+# run_demo "http://localhost:8000" "Python (FastAPI)"
 run_demo "http://localhost:8080" "Go"

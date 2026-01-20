@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -41,7 +42,8 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	http.ListenAndServe(":"+port, r)
+	log.Printf("starting server on :%s", port)
+	log.Fatal(http.ListenAndServe(":"+port, r))
 }
 
 func (s *server) handleClose(w http.ResponseWriter, r *http.Request) {
@@ -50,21 +52,30 @@ func (s *server) handleClose(w http.ResponseWriter, r *http.Request) {
 	lockKey := "lock:valve:" + wellID
 	token := uuid.NewString()
 
+	log.Printf("close request received well_id=%s", wellID)
 	acquired, err := s.rdb.SetNX(ctx, lockKey, token, s.lockTTL).Result()
 	if err != nil {
+		log.Printf("redis error well_id=%s err=%v", wellID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "redis error"})
 		return
 	}
 	if !acquired {
+		log.Printf("lock already held well_id=%s", wellID)
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": "Valve is locked"})
 		return
 	}
 
 	defer func() {
-		_ = s.rdb.Eval(ctx, unlockScript, []string{lockKey}, token).Err()
+		if err := s.rdb.Eval(ctx, unlockScript, []string{lockKey}, token).Err(); err != nil {
+			log.Printf("lock release failed well_id=%s err=%v", wellID, err)
+			return
+		}
+		log.Printf("lock released well_id=%s", wellID)
 	}()
 
+	log.Printf("lock acquired well_id=%s ttl=%s", wellID, s.lockTTL)
 	time.Sleep(s.operationDelay)
+	log.Printf("valve closed well_id=%s", wellID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "closed", "well_id": wellID})
 }
 
